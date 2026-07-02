@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>水音キーボード</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <canvas id="waterCanvas" aria-hidden="true"></canvas>
+
+    <main class="app-shell">
+      <section class="hero" aria-labelledby="appTitle">
+        <div>
+          <p class="eyebrow">水琴窟のように静かに響く</p>
+          <h1 id="appTitle">水音キーボード</h1>
+          <p class="lead">
+            キーを押すたびに、水滴が石の水鉢へ落ちるような短い音が鳴ります。
+          </p>
+        </div>
+        <div class="sound-status" aria-live="polite">
+          <span class="status-dot" id="statusDot"></span>
+          <span id="statusText">音の準備中</span>
+        </div>
+      </section>
+
+      <section class="workspace" aria-label="入力エリア">
+        <div class="writing-panel">
+          <label for="typingPad">入力</label>
+          <textarea
+            id="typingPad"
+            spellcheck="false"
+            placeholder="ここに入力してください。キーごとに小さな水音が鳴ります。"
+          ></textarea>
+          <div class="writing-actions">
+            <button type="button" id="focusButton">入力に戻る</button>
+            <button type="button" id="clearButton">リセット</button>
+          </div>
+        </div>
+
+        <aside class="controls" aria-label="音の設定">
+          <div class="control-group">
+            <div class="control-heading">
+              <span>音量</span>
+              <output id="volumeValue" for="volumeRange">55%</output>
+            </div>
+            <input id="volumeRange" type="range" min="0" max="100" value="55" />
+          </div>
+
+          <div class="control-group">
+            <div class="control-heading">
+              <span>余韻</span>
+              <output id="reverbValue" for="reverbRange">42%</output>
+            </div>
+            <input id="reverbRange" type="range" min="0" max="100" value="42" />
+          </div>
+
+          <div class="control-group toggle-row">
+            <span>ミュート</span>
+            <label class="switch">
+              <input id="muteToggle" type="checkbox" />
+              <span></span>
+            </label>
+          </div>
+
+          <div class="meter" aria-hidden="true">
+            <span></span>
+            <span></span>
+            <span></span>
+          </div>
+        </aside>
+      </section>
+
+      <section class="keyboard-panel" aria-label="画面キーボード">
+        <div id="keyboard" class="keyboard"></div>
+      </section>
+    </main>
+
+    <script src="./renderer.js"></script>
+  </body>
+</html>
