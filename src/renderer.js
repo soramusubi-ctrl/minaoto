@@ -7,6 +7,12 @@ const keyboardLayout = [
   ["Space", "Enter"]
 ];
 
+const WATER_SAMPLE_URLS = [
+  "./assets/water-drop-small.wav",
+  "./assets/water-drop-stone.wav",
+  "./assets/water-drop-soft.wav"
+];
+
 const defaultState = {
   text: "",
   volume: 55,
@@ -44,6 +50,8 @@ class WaterAudio {
     this.volume = state.volume / 100;
     this.reverb = state.reverb / 100;
     this.muted = state.muted;
+    this.buffers = [];
+    this.bufferPromise = null;
   }
 
   async ensure() {
@@ -64,6 +72,7 @@ class WaterAudio {
       this.delay.connect(this.reverbGain);
       this.reverbGain.connect(this.master);
       this.applySettings();
+      this.loadBuffers();
       setReady(true);
     }
 
@@ -111,79 +120,190 @@ class WaterAudio {
     }
 
     this.activeVoices += 1;
+    const buffers = await this.loadBuffers();
+    if (buffers.length > 0) {
+      this.playSample(key, buffers);
+      return;
+    }
+
     const now = this.context.currentTime;
-    const pitch = pitchForKey(key);
-    const duration = 0.58 + this.reverb * 0.18;
+    const profile = waterProfileForKey(key);
+    const duration = 0.42 + this.reverb * 0.24;
 
-    const osc = this.context.createOscillator();
-    const overtone = this.context.createOscillator();
-    const noise = this.createNoise(0.09);
-    const dropGain = this.context.createGain();
-    const toneGain = this.context.createGain();
-    const noiseGain = this.context.createGain();
+    const splash = this.createWaterNoise(0.18, profile, "splash");
+    const body = this.createWaterNoise(duration, profile, "body");
+    const tail = this.createWaterNoise(duration * 0.82, profile, "tail");
+    const resonance = this.context.createOscillator();
+    const splashGain = this.context.createGain();
+    const bodyGain = this.context.createGain();
+    const tailGain = this.context.createGain();
+    const resonanceGain = this.context.createGain();
     const voiceGain = this.context.createGain();
-    const filter = this.context.createBiquadFilter();
+    const splashFilter = this.context.createBiquadFilter();
+    const bodyFilter = this.context.createBiquadFilter();
+    const tailFilter = this.context.createBiquadFilter();
 
-    osc.type = "sine";
-    overtone.type = "triangle";
-    osc.frequency.setValueAtTime(pitch * 1.86, now);
-    osc.frequency.exponentialRampToValueAtTime(pitch, now + 0.17);
-    overtone.frequency.setValueAtTime(pitch * 2.72, now);
-    overtone.frequency.exponentialRampToValueAtTime(pitch * 1.42, now + 0.13);
+    splashFilter.type = "bandpass";
+    splashFilter.frequency.setValueAtTime(profile.brightness, now);
+    splashFilter.Q.value = 1.2;
 
-    filter.type = "bandpass";
-    filter.frequency.setValueAtTime(880 + pitch * 1.4, now);
-    filter.Q.value = 6.5;
+    bodyFilter.type = "lowpass";
+    bodyFilter.frequency.setValueAtTime(680 + profile.body * 180, now);
+    bodyFilter.Q.value = 0.8;
 
-    dropGain.gain.setValueAtTime(0.0001, now);
-    dropGain.gain.exponentialRampToValueAtTime(0.42, now + 0.012);
-    dropGain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    tailFilter.type = "bandpass";
+    tailFilter.frequency.setValueAtTime(360 + profile.body * 92, now);
+    tailFilter.Q.value = 0.7;
 
-    toneGain.gain.setValueAtTime(0.0001, now);
-    toneGain.gain.exponentialRampToValueAtTime(0.12, now + 0.02);
-    toneGain.gain.exponentialRampToValueAtTime(0.0001, now + duration * 0.72);
+    resonance.type = "sine";
+    resonance.frequency.setValueAtTime(profile.resonance * 1.012, now);
+    resonance.frequency.exponentialRampToValueAtTime(profile.resonance, now + 0.11);
 
-    noiseGain.gain.setValueAtTime(0.0001, now);
-    noiseGain.gain.exponentialRampToValueAtTime(0.045, now + 0.006);
-    noiseGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
+    splashGain.gain.setValueAtTime(0.0001, now);
+    splashGain.gain.exponentialRampToValueAtTime(0.34 * profile.size, now + 0.006);
+    splashGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
 
-    voiceGain.gain.value = 0.22;
+    bodyGain.gain.setValueAtTime(0.0001, now);
+    bodyGain.gain.exponentialRampToValueAtTime(0.2 * profile.size, now + 0.018);
+    bodyGain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
-    osc.connect(dropGain);
-    overtone.connect(toneGain);
-    noise.connect(filter);
-    filter.connect(noiseGain);
-    dropGain.connect(voiceGain);
-    toneGain.connect(voiceGain);
-    noiseGain.connect(voiceGain);
+    tailGain.gain.setValueAtTime(0.0001, now);
+    tailGain.gain.exponentialRampToValueAtTime(0.08 * profile.size, now + 0.034);
+    tailGain.gain.exponentialRampToValueAtTime(0.0001, now + duration * 0.92);
+
+    resonanceGain.gain.setValueAtTime(0.0001, now);
+    resonanceGain.gain.exponentialRampToValueAtTime(0.018 * profile.size, now + 0.024);
+    resonanceGain.gain.exponentialRampToValueAtTime(0.0001, now + duration * 0.55);
+
+    voiceGain.gain.value = 0.46;
+
+    splash.connect(splashFilter);
+    splashFilter.connect(splashGain);
+    body.connect(bodyFilter);
+    bodyFilter.connect(bodyGain);
+    tail.connect(tailFilter);
+    tailFilter.connect(tailGain);
+    resonance.connect(resonanceGain);
+    splashGain.connect(voiceGain);
+    bodyGain.connect(voiceGain);
+    tailGain.connect(voiceGain);
+    resonanceGain.connect(voiceGain);
     voiceGain.connect(this.master);
     voiceGain.connect(this.delay);
 
-    osc.start(now);
-    overtone.start(now);
-    noise.start(now);
-    osc.stop(now + duration + 0.02);
-    overtone.stop(now + duration + 0.02);
-    noise.stop(now + 0.14);
+    splash.start(now);
+    body.start(now);
+    tail.start(now + 0.01);
+    resonance.start(now + 0.012);
+    splash.stop(now + 0.19);
+    body.stop(now + duration + 0.02);
+    tail.stop(now + duration);
+    resonance.stop(now + duration * 0.62);
 
-    osc.addEventListener("ended", () => {
+    body.addEventListener("ended", () => {
       this.activeVoices = Math.max(0, this.activeVoices - 1);
     });
   }
 
-  createNoise(duration) {
+  createWaterNoise(duration, profile, mode) {
     const sampleRate = this.context.sampleRate;
     const frameCount = Math.floor(sampleRate * duration);
     const buffer = this.context.createBuffer(1, frameCount, sampleRate);
     const output = buffer.getChannelData(0);
+    let smooth = 0;
 
     for (let i = 0; i < frameCount; i += 1) {
-      output[i] = (Math.random() * 2 - 1) * (1 - i / frameCount);
+      const t = i / sampleRate;
+      const progress = i / frameCount;
+      const white = Math.random() * 2 - 1;
+      smooth = smooth * 0.74 + white * 0.26;
+
+      if (mode === "splash") {
+        const slap = Math.exp(-t * 58);
+        const spray = Math.exp(-t * 24) * (0.55 + Math.random() * 0.45);
+        output[i] = white * slap + smooth * spray * 0.72;
+        continue;
+      }
+
+      if (mode === "body") {
+        const wobble = 0.72 + Math.sin(t * (38 + profile.body * 12)) * 0.18;
+        const envelope = Math.exp(-t * 9.5) * (1 - progress * 0.25);
+        output[i] = smooth * envelope * wobble;
+        continue;
+      }
+
+      const tinyRipples = Math.sin(t * (95 + profile.body * 20)) * 0.12;
+      const envelope = Math.exp(-t * 7.2) * (1 - progress);
+      output[i] = (smooth + tinyRipples) * envelope * 0.48;
     }
 
     const source = this.context.createBufferSource();
     source.buffer = buffer;
     return source;
+  }
+
+  async loadBuffers() {
+    if (this.buffers.length > 0) {
+      return this.buffers;
+    }
+
+    if (!this.bufferPromise) {
+      this.bufferPromise = Promise.all(
+        WATER_SAMPLE_URLS.map(async (url) => {
+          const response = await fetch(url);
+          if (!response.ok) {
+            throw new Error(`Could not load ${url}`);
+          }
+          const data = await response.arrayBuffer();
+          return this.context.decodeAudioData(data);
+        })
+      )
+        .then((buffers) => {
+          this.buffers = buffers;
+          return this.buffers;
+        })
+        .catch((error) => {
+          console.warn("Falling back to generated water audio:", error);
+          this.buffers = [];
+          return this.buffers;
+        });
+    }
+
+    return this.bufferPromise;
+  }
+
+  playSample(key, buffers) {
+    const now = this.context.currentTime;
+    const profile = waterProfileForKey(key);
+    const source = this.context.createBufferSource();
+    const filter = this.context.createBiquadFilter();
+    const gain = this.context.createGain();
+    const voiceGain = this.context.createGain();
+    const index = sampleIndexForKey(key, buffers.length);
+
+    source.buffer = buffers[index];
+    source.playbackRate.value = 0.94 + profile.body * 0.1;
+
+    filter.type = "lowpass";
+    filter.frequency.setValueAtTime(2600 + profile.body * 900, now);
+    filter.Q.value = 0.62;
+
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.66 * profile.size, now + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + source.buffer.duration + 0.04);
+
+    voiceGain.gain.value = 0.58;
+
+    source.connect(filter);
+    filter.connect(gain);
+    gain.connect(voiceGain);
+    voiceGain.connect(this.master);
+    voiceGain.connect(this.delay);
+
+    source.start(now);
+    source.addEventListener("ended", () => {
+      this.activeVoices = Math.max(0, this.activeVoices - 1);
+    });
   }
 }
 
@@ -291,16 +411,29 @@ function setReady(isReady) {
   els.statusText.textContent = isReady ? "音が鳴ります" : "音の準備中";
 }
 
-function pitchForKey(key) {
+function waterProfileForKey(key) {
   const normalized = key.toUpperCase();
   let hash = 0;
   for (let i = 0; i < normalized.length; i += 1) {
     hash = (hash * 31 + normalized.charCodeAt(i)) % 997;
   }
-  const scale = [0, 2, 4, 7, 9, 12, 14, 16];
-  const note = scale[hash % scale.length];
-  const octaveShift = Math.floor(hash % 3) * 12;
-  return 174.61 * 2 ** ((note + octaveShift) / 12);
+
+  const isWideKey = key === "Space" || key === "Enter";
+  return {
+    body: (hash % 17) / 17,
+    brightness: 1800 + (hash % 9) * 170,
+    resonance: 280 + (hash % 8) * 31,
+    size: isWideKey ? 1.12 : 0.78 + (hash % 5) * 0.045
+  };
+}
+
+function sampleIndexForKey(key, sampleCount) {
+  const normalized = key.toUpperCase();
+  let hash = 0;
+  for (let i = 0; i < normalized.length; i += 1) {
+    hash = (hash * 37 + normalized.charCodeAt(i)) % 997;
+  }
+  return hash % sampleCount;
 }
 
 function buildKeyboard() {

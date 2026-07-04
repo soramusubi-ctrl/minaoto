@@ -18,3 +18,11 @@ pnpm run check
 ```
 
 物理キーボード入力、画面上キーボード、音量、余韻、ミュート、入力内容の保存に対応しています。
+
+## 水音
+
+`src/assets/` に同梱した WAV を再生します。音源を作り直す場合は次を実行します。
+
+```powershell
+pnpm run generate:sounds
+```

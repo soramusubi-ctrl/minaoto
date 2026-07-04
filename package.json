@@ -1,6 +1,6 @@
 {
   "name": "mizuoto-keyboard",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A calming Electron keyboard app that plays generated water-drop sounds while typing.",
   "main": "src/main.js",
   "private": true,
@@ -8,6 +8,7 @@
   "scripts": {
     "start": "node scripts/start-electron.js",
     "check": "node --check src/main.js && node --check src/preload.js && node --check src/renderer.js && node --check scripts/start-electron.js",
+    "generate:sounds": "node scripts/generate-water-wavs.js",
     "dist": "electron-builder --win nsis portable --publish never"
   },
   "devDependencies": {
